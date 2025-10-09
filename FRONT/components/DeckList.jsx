@@ -3,6 +3,14 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import styles from "../styles/DeckList.module.scss";
 
+const API = process.env.NEXT_PUBLIC_API_BASE_URL; // ex: https://deckbuiler-mtg.onrender.com
+
+async function fetchJSON(url, init) {
+  const res = await fetch(url, { cache: "no-store", ...init });
+  if (!res.ok) throw new Error(await res.text().catch(() => `HTTP ${res.status}`));
+  return res.json();
+}
+
 export default function DeckList() {
   const [decks, setDecks] = useState([]);
   const [newDeckName, setNewDeckName] = useState("");
@@ -10,26 +18,18 @@ export default function DeckList() {
 
   // Charger les decks depuis l'API
   useEffect(() => {
+    if (!API) {
+      console.error("NEXT_PUBLIC_API_BASE_URL manquante");
+      return;
+    }
     const fetchDecks = async () => {
       try {
         const token = localStorage.getItem("token");
-        if (!token) {
-          console.warn("Pas de token trouvé, utilisateur non connecté");
-          return;
-        }
+        if (!token) return;
 
-        const res = await fetch("http://localhost:4000/api/decks", {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
+        const data = await fetchJSON(`${API}/api/decks`, {
+          headers: { Authorization: `Bearer ${token}` },
         });
-
-        if (!res.ok) {
-          console.error("Erreur API :", await res.text());
-          return;
-        }
-
-        const data = await res.json();
         setDecks(data);
       } catch (err) {
         console.error("Erreur fetch decks:", err);
@@ -37,17 +37,15 @@ export default function DeckList() {
         setLoading(false);
       }
     };
-
     fetchDecks();
   }, []);
 
   // Ajouter un deck
   const handleAddDeck = async () => {
     if (!newDeckName.trim()) return;
-
     try {
       const token = localStorage.getItem("token");
-      const res = await fetch("http://localhost:4000/api/decks", {
+      const createdDeck = await fetchJSON(`${API}/api/decks`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -55,17 +53,11 @@ export default function DeckList() {
         },
         body: JSON.stringify({ name: newDeckName.trim() }),
       });
-
-      if (!res.ok) {
-        alert("Erreur lors de l’ajout du deck");
-        return;
-      }
-
-      const createdDeck = await res.json();
       setDecks((prev) => [...prev, createdDeck]);
       setNewDeckName("");
     } catch (err) {
       console.error("Erreur ajout deck:", err);
+      alert("Erreur lors de l’ajout du deck");
     }
   };
 
@@ -73,21 +65,14 @@ export default function DeckList() {
   const handleDeleteDeck = async (id) => {
     try {
       const token = localStorage.getItem("token");
-      const res = await fetch(`http://localhost:4000/api/decks/${id}`, {
+      await fetchJSON(`${API}/api/decks/${id}`, {
         method: "DELETE",
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
+        headers: { Authorization: `Bearer ${token}` },
       });
-
-      if (!res.ok) {
-        alert("Erreur lors de la suppression du deck");
-        return;
-      }
-
       setDecks((prev) => prev.filter((deck) => deck._id !== id));
     } catch (err) {
       console.error("Erreur suppression deck:", err);
+      alert("Erreur lors de la suppression du deck");
     }
   };
 

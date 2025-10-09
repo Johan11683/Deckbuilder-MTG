@@ -4,17 +4,23 @@ import { useRouter } from "next/navigation";
 import { useAuth } from "../contexts/AuthContext";
 import styles from "../styles/AuthForm.module.scss";
 
+const API = process.env.NEXT_PUBLIC_API_BASE_URL; // ex: https://deckbuiler-mtg.onrender.com
+
 export default function AuthForm() {
   const router = useRouter();
   const { setIsLoggedIn } = useAuth();
   const [isSignup, setIsSignup] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [loading, setLoading] = useState(false);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (!API) {
+      alert("API non configurée. Définis NEXT_PUBLIC_API_BASE_URL sur Vercel.");
+      return;
+    }
 
-    // ✅ validation HTML5
     const form = e.currentTarget;
     if (!form.checkValidity()) {
       form.reportValidity();
@@ -25,36 +31,35 @@ export default function AuthForm() {
       return;
     }
 
+    setLoading(true);
     try {
-      const endpoint = isSignup
-        ? "http://localhost:4000/api/auth/signup"
-        : "http://localhost:4000/api/auth/login";
-
-      const res = await fetch(endpoint, {
+      const path = isSignup ? "/api/auth/signup" : "/api/auth/login";
+      const res = await fetch(`${API}${path}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, password }),
+        cache: "no-store",
       });
-      const data = await res.json();
 
-      if (!res.ok) {
-        alert(data.message || "Erreur");
-        return;
-      }
+      let data = null;
+      try { data = await res.json(); } catch {}
+
+      if (!res.ok) throw new Error(data?.message || `Erreur ${res.status}`);
 
       if (isSignup) {
         alert("Compte créé, tu peux maintenant te connecter !");
         setIsSignup(false);
-      } else {
-        // ✅ Stocker le token JWT
-        localStorage.setItem("token", data.token);
-
-        setIsLoggedIn(true);
-        router.push("/decks");
+        return;
       }
+
+      if (data?.token) localStorage.setItem("token", data.token);
+      setIsLoggedIn(true);
+      router.push("/decks");
     } catch (err) {
       console.error(err);
-      alert("Impossible de joindre le serveur");
+      alert(err?.message || "Impossible de joindre le serveur");
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -80,8 +85,8 @@ export default function AuthForm() {
           autoComplete={isSignup ? "new-password" : "current-password"}
           required
         />
-        <button type="submit" className={styles.button}>
-          {isSignup ? "Créer un compte" : "Connexion"}
+        <button type="submit" className={styles.button} disabled={loading}>
+          {loading ? "..." : isSignup ? "Créer un compte" : "Connexion"}
         </button>
       </form>
 
@@ -89,22 +94,14 @@ export default function AuthForm() {
         {isSignup ? (
           <p>
             Déjà un compte ?{" "}
-            <button
-              type="button"
-              onClick={() => setIsSignup(false)}
-              className={styles.linkBtn}
-            >
+            <button type="button" onClick={() => setIsSignup(false)} className={styles.linkBtn}>
               Se connecter
             </button>
           </p>
         ) : (
           <p>
             Pas encore inscrit ?{" "}
-            <button
-              type="button"
-              onClick={() => setIsSignup(true)}
-              className={styles.linkBtn}
-            >
+            <button type="button" onClick={() => setIsSignup(true)} className={styles.linkBtn}>
               Créer un compte
             </button>
           </p>
