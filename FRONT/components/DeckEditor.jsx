@@ -47,7 +47,9 @@ export default function DeckEditor({ deckId }) {
       if (!newCardName.trim()) return setSuggestions([]);
       try {
         const data = await fetchJSON(
-          `${API}/api/cards/autocomplete?q=${encodeURIComponent(newCardName)}${includeTokens ? "&tokens=1" : ""}`
+          `${API}/api/cards/autocomplete?q=${encodeURIComponent(newCardName)}${
+            includeTokens ? "&tokens=1" : ""
+          }`
         );
         setSuggestions(Array.isArray(data) ? data : []);
       } catch (err) {
@@ -66,13 +68,17 @@ export default function DeckEditor({ deckId }) {
 
       try {
         cardData = await fetchJSON(
-          `${API}/api/cards/named?name=${encodeURIComponent(cardName)}${includeTokens ? "&tokens=1" : ""}`
+          `${API}/api/cards/named?name=${encodeURIComponent(cardName)}${
+            includeTokens ? "&tokens=1" : ""
+          }`
         );
       } catch (e) {
         if (!includeTokens) throw e;
         const tribe = cardName.trim().toLowerCase();
         const q = `is:token type:${tribe}`;
-        const url = `https://api.scryfall.com/cards/search?q=${encodeURIComponent(q)}&include_extras=true`;
+        const url = `https://api.scryfall.com/cards/search?q=${encodeURIComponent(
+          q
+        )}&include_extras=true`;
         const sf = await fetchJSON(url);
         const first = (sf.data || [])[0];
         if (!first) throw new Error("Token introuvable");
@@ -119,7 +125,7 @@ export default function DeckEditor({ deckId }) {
     }
   };
 
-  // === Supprimer ===
+  // === Supprimer une carte ===
   const handleDeleteCard = async (index) => {
     try {
       const token = localStorage.getItem("token");
@@ -133,7 +139,7 @@ export default function DeckEditor({ deckId }) {
     }
   };
 
-  // === Dupliquer ===
+  // === Dupliquer une carte ===
   const handleDuplicateCard = async (card) => {
     try {
       const token = localStorage.getItem("token");
@@ -160,21 +166,22 @@ export default function DeckEditor({ deckId }) {
     }
   };
 
-  // === Définir / retirer le commandant ===
-const handleToggleCommander = async (index) => {
-  try {
-    const token = localStorage.getItem("token");
-    const updatedDeck = await fetchJSON(`${API}/api/decks/${deckId}/cards/${index}/commander`, {
-      method: "PATCH",
-      headers: { Authorization: `Bearer ${token}` },
-    });
-
-    // ✅ Force un rerender propre
-    setDeck({ ...updatedDeck, cards: [...updatedDeck.cards] });
-  } catch (err) {
-    console.error("Erreur toggle commander:", err);
-  }
-};
+  // === Définir un commandant ===
+  const handleSetCommander = async (index) => {
+    try {
+      const token = localStorage.getItem("token");
+      const updatedDeck = await fetchJSON(
+        `${API}/api/decks/${deckId}/cards/${index}/commander`,
+        {
+          method: "PATCH",
+          headers: { Authorization: `Bearer ${token}` },
+        }
+      );
+      setDeck({ ...updatedDeck, cards: [...updatedDeck.cards] });
+    } catch (err) {
+      console.error("Erreur set commander:", err);
+    }
+  };
 
   // === Rename deck ===
   const persistDeck = async (updated) => {
@@ -232,52 +239,48 @@ const handleToggleCommander = async (index) => {
   });
 
   // === Rendu des cartes ===
- const renderCards = (cards, isCommanderSection = false) =>
-  cards.map((card) => {
-    const isLegendary = card.typeLine?.toLowerCase().includes("legendary");
-
-    return (
-      <li
-        key={card.scryfallId || card.index}
-        className={styles.cardItem}
-      >
-        <button
-          className={styles.deleteBtn}
-          onClick={() => handleDeleteCard(card.index)}
-          title="Supprimer"
-        >
-          ❌
-        </button>
-
-        <button
-          className={styles.duplicateBtn}
-          onClick={() => handleDuplicateCard(card)}
-          title="Ajouter un exemplaire"
-        >
-          ➕
-        </button>
-
-        {/* 👑 Toujours visible dans Commander ET sur les légendaires */}
-        {(isLegendary || isCommanderSection || card.isCommander) && (
+  const renderCards = (cards, isCommanderSection = false) =>
+    cards.map((card) => {
+      const isLegendary = card.typeLine?.toLowerCase().includes("legendary");
+      return (
+        <li key={card.scryfallId || card.index} className={styles.cardItem}>
           <button
-            className={styles.commanderBtn}
-            onClick={() => handleToggleCommander(card.index)}
-            title={card.isCommander ? "Retirer le commandant" : "Définir comme commandant"}
+            className={styles.deleteBtn}
+            onClick={() => handleDeleteCard(card.index)}
+            title="Supprimer"
           >
-            👑
+            ❌
           </button>
-        )}
 
-        <img
-          src={card.imageUrl}
-          alt={card.name}
-          className={styles.cardPreview}
-          onClick={() => setPreviewCard(card.imageUrl)}
-        />
-        {card.name} <span className={styles.count}>x{card.count || 1}</span>
-      </li>
-    );
-  });
+          <button
+            className={styles.duplicateBtn}
+            onClick={() => handleDuplicateCard(card)}
+            title="Ajouter un exemplaire"
+          >
+            ➕
+          </button>
+
+          {/* 👑 Visible uniquement pour les légendaires (non commandant déjà) */}
+          {isLegendary && !card.isCommander && (
+            <button
+              className={styles.commanderBtn}
+              onClick={() => handleSetCommander(card.index)}
+              title="Définir comme commandant"
+            >
+              👑
+            </button>
+          )}
+
+          <img
+            src={card.imageUrl}
+            alt={card.name}
+            className={styles.cardPreview}
+            onClick={() => setPreviewCard(card.imageUrl)}
+          />
+          {card.name} <span className={styles.count}>x{card.count || 1}</span>
+        </li>
+      );
+    });
 
   const totalCount = deck.cards.reduce((sum, c) => sum + (c.count || 1), 0);
 
@@ -298,20 +301,26 @@ const handleToggleCommander = async (index) => {
           </>
         ) : (
           <>
-            <h2>{deck.name} <span className={styles.deckCount}>({totalCount}/100)</span></h2>
-            <button onClick={() => setIsEditingName(true)} className={styles.editBtn}>✏️</button>
+            <h2>
+              {deck.name}{" "}
+              <span className={styles.deckCount}>({totalCount}/100)</span>
+            </h2>
+            <button onClick={() => setIsEditingName(true)} className={styles.editBtn}>
+              ✏️
+            </button>
           </>
         )}
       </div>
 
-{/* Commandant */}
-{categories.commander.length > 0 && (
-  <>
-    <h3>Commander</h3>
-    <ul className={styles.cardList}>{renderCards(categories.commander, true)}</ul>
-  </>
-)}
-
+      {/* Commandant */}
+      {categories.commander.length > 0 && (
+        <>
+          <h3>Commander</h3>
+          <ul className={styles.cardList}>
+            {renderCards(categories.commander, true)}
+          </ul>
+        </>
+      )}
 
       {/* Formulaire d’ajout */}
       <div className={styles.addForm}>
@@ -340,7 +349,11 @@ const handleToggleCommander = async (index) => {
           {suggestions.length > 0 && (
             <ul className={styles.suggestions}>
               {suggestions.map((s, i) => (
-                <li key={i} onClick={() => handleSelectSuggestion(s)} className={styles.suggestionItem}>
+                <li
+                  key={i}
+                  onClick={() => handleSelectSuggestion(s)}
+                  className={styles.suggestionItem}
+                >
                   {s}
                 </li>
               ))}
@@ -397,8 +410,14 @@ const handleToggleCommander = async (index) => {
 
       {/* Modale */}
       {previewCard && (
-        <div className={styles.modalOverlay} onClick={() => setPreviewCard(null)}>
-          <div className={styles.modalContent} onClick={(e) => e.stopPropagation()}>
+        <div
+          className={styles.modalOverlay}
+          onClick={() => setPreviewCard(null)}
+        >
+          <div
+            className={styles.modalContent}
+            onClick={(e) => e.stopPropagation()}
+          >
             <img src={previewCard} alt="Aperçu carte" />
           </div>
         </div>

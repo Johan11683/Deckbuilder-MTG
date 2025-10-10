@@ -3,7 +3,7 @@ import Deck from "../models/Deck.js";
 
 /* ===================== Create / Read ===================== */
 
-// 🟢 Créer un deck lié au user
+// 🟢 Créer un deck lié à l’utilisateur
 export const createDeck = async (req, res) => {
   try {
     const { name } = req.body;
@@ -25,7 +25,7 @@ export const createDeck = async (req, res) => {
   }
 };
 
-// 🟢 Récupérer les decks de l’utilisateur connecté
+// 🟢 Récupérer tous les decks de l’utilisateur connecté
 export const getDecks = async (req, res) => {
   try {
     const decks = await Deck.find({ user: req.userId }).sort({ updatedAt: -1 });
@@ -105,7 +105,6 @@ export const deleteDeck = async (req, res) => {
 export const addCardToDeck = async (req, res) => {
   try {
     const { id } = req.params;
-
     const {
       scryfallId,
       name,
@@ -127,8 +126,7 @@ export const addCardToDeck = async (req, res) => {
       return res.status(404).json({ message: "Deck introuvable" });
     }
 
-
-    // 🔑 Dédup par scryfallId (PAS par name — évite de fusionner des tokens différents)
+    // 🔑 Déduplication par scryfallId
     const index = deck.cards.findIndex((c) => c.scryfallId === scryfallId);
 
     if (index >= 0) {
@@ -145,8 +143,6 @@ export const addCardToDeck = async (req, res) => {
         power,
         toughness,
         count: 1,
-        // set,
-        // collectorNumber,
       });
     }
 
