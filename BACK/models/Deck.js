@@ -10,7 +10,6 @@ const cardSchema = new mongoose.Schema(
     power: { type: String },
     toughness: { type: String },
     imageUrl: { type: String },
-    setName: { type: String },
     cmc: { type: Number },
     count: { type: Number, default: 1 },
   },
