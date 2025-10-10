@@ -10,47 +10,53 @@ import authRoutes from "./routes/auth.js";
 import deckRoutes from "./routes/deck.js";
 import cardRoutes from "./routes/cards.js";
 
-console.log("🔑 JWT_SECRET chargé :", process.env.JWT_SECRET ? "OK" : "❌ undefined");
-
 const app = express();
 
-// --- CORS ---
-// Exemple ENV : "https://deckbuilder-mtg.vercel.app, https://boardgame-frontend.vercel.app, http://localhost:3000"
-const allowedOrigins = (process.env.CORS_ORIGIN || "")
-  .split(",")
-  .map(o => o.trim())
+/* ---------------- CORS ---------------- */
+const normalize = (o) => (o ? o.toLowerCase().replace(/\/$/, "") : o);
+
+// Lis la var d'env (liste séparée par des virgules). Fallback dev = localhost:3000
+const allowedOrigins = (process.env.CORS_ORIGIN
+  ? process.env.CORS_ORIGIN.split(",")
+  : ["http://localhost:3000"]
+)
+  .map((s) => normalize(s.trim()))
   .filter(Boolean);
+
+console.log("🌍 Allowed origins:", allowedOrigins);
 
 const corsConfig = {
   origin(origin, cb) {
-    if (!origin) return cb(null, true); // permet Postman, Render healthcheck, etc.
-    if (allowedOrigins.includes(origin)) return cb(null, true);
-    console.warn("❌ CORS refusé :", origin);
-    return cb(null, false); // on refuse sans planter
+    const o = normalize(origin);
+    // Pas d'origine => requêtes serveur à serveur, Postman, healthcheck, SSR… on autorise.
+    if (!o) return cb(null, true);
+    if (allowedOrigins.includes(o)) return cb(null, true);
+    console.warn("❌ CORS refused:", o);
+    return cb(null, false);
   },
-  credentials: true,
+  methods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+  allowedHeaders: ["Content-Type", "Authorization"],
+  credentials: false, // passe à true seulement si tu utilises des cookies cross-site
 };
 
-// appliquer CORS + préflight cohérent
 app.use(cors(corsConfig));
 app.options("*", cors(corsConfig));
-
 app.use(express.json());
 
-// --- Healthcheck Render ---
+/* ------------- Healthcheck ------------- */
 app.get("/health", (_req, res) => res.status(200).json({ ok: true }));
 
-// --- Routes API ---
+/* ----------------- API ----------------- */
 app.use("/api/auth", authRoutes);
 app.use("/api/decks", deckRoutes);
 app.use("/api/cards", cardRoutes);
 
-// --- Connexion MongoDB ---
+/* --------------- MongoDB --------------- */
 mongoose
   .connect(process.env.MONGO_URI, { useNewUrlParser: true, useUnifiedTopology: true })
-  .then(() => console.log("✅ Connecté à MongoDB Atlas"))
-  .catch(err => console.error("❌ Erreur MongoDB :", err.message));
+  .then(() => console.log("✅ MongoDB connecté"))
+  .catch((err) => console.error("❌ MongoDB error:", err.message));
 
-// --- Lancement Serveur ---
-const PORT = process.env.PORT || 4000; // Render injecte PORT dynamiquement
-app.listen(PORT, () => console.log(`🚀 Serveur lancé sur le port ${PORT}`));
+/* ---------------- Start ---------------- */
+const PORT = process.env.PORT || 4000;
+app.listen(PORT, () => console.log(`🚀 Server on port ${PORT}`));

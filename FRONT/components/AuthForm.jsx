@@ -4,7 +4,9 @@ import { useRouter } from "next/navigation";
 import { useAuth } from "../contexts/AuthContext";
 import styles from "../styles/AuthForm.module.scss";
 
-const API = process.env.NEXT_PUBLIC_API_BASE_URL; // ex: https://deckbuiler-mtg.onrender.com
+const API = process.env.NEXT_PUBLIC_API_BASE_URL;
+if (typeof window !== "undefined") console.log("✅ API =", API);
+
 
 export default function AuthForm() {
   const router = useRouter();

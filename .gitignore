@@ -28,7 +28,8 @@ logs
 
 # === Env variables ===
 .env
-.env.*  
+.env.*
+.env.local
 
 # === Vercel / déploiement ===
 .vercel/

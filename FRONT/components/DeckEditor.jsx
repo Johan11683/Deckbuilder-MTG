@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import styles from "../styles/DeckEditor.module.scss";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
 
-const API = process.env.NEXT_PUBLIC_API_BASE_URL; // ex: https://deckbuiler-mtg.onrender.com
+const API = process.env.NEXT_PUBLIC_API_BASE_URL;
 
 async function fetchJSON(url, init) {
   const res = await fetch(url, { cache: "no-store", ...init });
@@ -15,6 +15,7 @@ export default function DeckEditor({ deckId }) {
   const [deck, setDeck] = useState(null);
   const [newCardName, setNewCardName] = useState("");
   const [suggestions, setSuggestions] = useState([]);
+  const [includeTokens, setIncludeTokens] = useState(false);
   const [isEditingName, setIsEditingName] = useState(false);
   const [tempName, setTempName] = useState("");
   const [previewCard, setPreviewCard] = useState(null);
@@ -39,14 +40,14 @@ export default function DeckEditor({ deckId }) {
     fetchDeck();
   }, [deckId]);
 
-  // === Autocomplete Scryfall (via ton back) ===
+  // === Autocomplete ===
   useEffect(() => {
     if (!API) return;
     const fetchSuggestions = async () => {
       if (!newCardName.trim()) return setSuggestions([]);
       try {
         const data = await fetchJSON(
-          `${API}/api/cards/autocomplete?q=${encodeURIComponent(newCardName)}`
+          `${API}/api/cards/autocomplete?q=${encodeURIComponent(newCardName)}${includeTokens ? "&tokens=1" : ""}`
         );
         setSuggestions(Array.isArray(data) ? data : []);
       } catch (err) {
@@ -55,15 +56,39 @@ export default function DeckEditor({ deckId }) {
     };
     const timeout = setTimeout(fetchSuggestions, 300);
     return () => clearTimeout(timeout);
-  }, [newCardName]);
+  }, [newCardName, includeTokens]);
 
-  // === Ajouter une carte (ou incrémenter si existe) ===
+  // === Ajouter une carte ===
   const handleSelectSuggestion = async (cardName) => {
     try {
       const token = localStorage.getItem("token");
-      const cardData = await fetchJSON(
-        `${API}/api/cards/named?name=${encodeURIComponent(cardName)}`
-      );
+      let cardData;
+
+      try {
+        cardData = await fetchJSON(
+          `${API}/api/cards/named?name=${encodeURIComponent(cardName)}${includeTokens ? "&tokens=1" : ""}`
+        );
+      } catch (e) {
+        if (!includeTokens) throw e;
+        const tribe = cardName.trim().toLowerCase();
+        const q = `is:token type:${tribe}`;
+        const url = `https://api.scryfall.com/cards/search?q=${encodeURIComponent(q)}&include_extras=true`;
+        const sf = await fetchJSON(url);
+        const first = (sf.data || [])[0];
+        if (!first) throw new Error("Token introuvable");
+
+        cardData = {
+          name: first.name,
+          scryfallId: first.id,
+          imageUrl: first.image_uris?.normal || first.image_uris?.png || "",
+          manaCost: "",
+          typeLine: first.type_line || "",
+          oracleText: first.oracle_text || "",
+          cmc: 0,
+          power: first.power || "",
+          toughness: first.toughness || "",
+        };
+      }
 
       const cardPayload = {
         name: cardData.name,
@@ -76,7 +101,6 @@ export default function DeckEditor({ deckId }) {
         power: cardData.power || "",
         toughness: cardData.toughness || "",
       };
-      if (!cardPayload.name) return console.error("⚠️ Pas de nom, abort");
 
       const updatedDeck = await fetchJSON(`${API}/api/decks/${deckId}/cards`, {
         method: "POST",
@@ -95,7 +119,7 @@ export default function DeckEditor({ deckId }) {
     }
   };
 
-  // === Supprimer ou décrémenter ===
+  // === Supprimer ===
   const handleDeleteCard = async (index) => {
     try {
       const token = localStorage.getItem("token");
@@ -109,7 +133,7 @@ export default function DeckEditor({ deckId }) {
     }
   };
 
-  // === Dupliquer (incrémente count) ===
+  // === Dupliquer ===
   const handleDuplicateCard = async (card) => {
     try {
       const token = localStorage.getItem("token");
@@ -135,6 +159,22 @@ export default function DeckEditor({ deckId }) {
       console.error("Erreur duplication carte:", err);
     }
   };
+
+  // === Définir / retirer le commandant ===
+const handleToggleCommander = async (index) => {
+  try {
+    const token = localStorage.getItem("token");
+    const updatedDeck = await fetchJSON(`${API}/api/decks/${deckId}/cards/${index}/commander`, {
+      method: "PATCH",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+
+    // ✅ Force un rerender propre
+    setDeck({ ...updatedDeck, cards: [...updatedDeck.cards] });
+  } catch (err) {
+    console.error("Erreur toggle commander:", err);
+  }
+};
 
   // === Rename deck ===
   const persistDeck = async (updated) => {
@@ -163,10 +203,27 @@ export default function DeckEditor({ deckId }) {
   if (!deck) return <p>Deck introuvable</p>;
 
   // === Catégorisation ===
-  const categories = { creatures: [], lands: [], artifacts: [], sorceries: [], instants: [], enchants: [] };
+  const categories = {
+    commander: [],
+    legendaryCreatures: [],
+    creatures: [],
+    lands: [],
+    artifacts: [],
+    sorceries: [],
+    instants: [],
+    enchants: [],
+    tokens: [],
+  };
+
   deck.cards.forEach((c, i) => {
     const type = c.typeLine?.toLowerCase() || "";
-    if (type.includes("creature")) categories.creatures.push({ ...c, index: i });
+    const isToken = c.scryfallId?.startsWith("custom:") || type.includes("token");
+    const isLegendaryCreature = type.includes("legendary") && type.includes("creature");
+
+    if (c.isCommander) categories.commander.push({ ...c, index: i });
+    else if (isToken) categories.tokens.push({ ...c, index: i });
+    else if (isLegendaryCreature) categories.legendaryCreatures.push({ ...c, index: i });
+    else if (type.includes("creature")) categories.creatures.push({ ...c, index: i });
     else if (type.includes("land")) categories.lands.push({ ...c, index: i });
     else if (type.includes("artifact")) categories.artifacts.push({ ...c, index: i });
     else if (type.includes("sorcery")) categories.sorceries.push({ ...c, index: i });
@@ -174,15 +231,53 @@ export default function DeckEditor({ deckId }) {
     else if (type.includes("enchantment")) categories.enchants.push({ ...c, index: i });
   });
 
-  const renderCards = (cards) =>
-    cards.map((card) => (
-      <li key={card.scryfallId || card.index} className={styles.cardItem}>
-        <button className={styles.deleteBtn} onClick={() => handleDeleteCard(card.index)} title="Supprimer">❌</button>
-        <button className={styles.duplicateBtn} onClick={() => handleDuplicateCard(card)} title="Ajouter un exemplaire">➕</button>
-        <img src={card.imageUrl} alt={card.name} className={styles.cardPreview} onClick={() => setPreviewCard(card.imageUrl)} />
+  // === Rendu des cartes ===
+ const renderCards = (cards, isCommanderSection = false) =>
+  cards.map((card) => {
+    const isLegendary = card.typeLine?.toLowerCase().includes("legendary");
+
+    return (
+      <li
+        key={card.scryfallId || card.index}
+        className={styles.cardItem}
+      >
+        <button
+          className={styles.deleteBtn}
+          onClick={() => handleDeleteCard(card.index)}
+          title="Supprimer"
+        >
+          ❌
+        </button>
+
+        <button
+          className={styles.duplicateBtn}
+          onClick={() => handleDuplicateCard(card)}
+          title="Ajouter un exemplaire"
+        >
+          ➕
+        </button>
+
+        {/* 👑 Toujours visible dans Commander ET sur les légendaires */}
+        {(isLegendary || isCommanderSection || card.isCommander) && (
+          <button
+            className={styles.commanderBtn}
+            onClick={() => handleToggleCommander(card.index)}
+            title={card.isCommander ? "Retirer le commandant" : "Définir comme commandant"}
+          >
+            👑
+          </button>
+        )}
+
+        <img
+          src={card.imageUrl}
+          alt={card.name}
+          className={styles.cardPreview}
+          onClick={() => setPreviewCard(card.imageUrl)}
+        />
         {card.name} <span className={styles.count}>x{card.count || 1}</span>
       </li>
-    ));
+    );
+  });
 
   const totalCount = deck.cards.reduce((sum, c) => sum + (c.count || 1), 0);
 
@@ -192,7 +287,12 @@ export default function DeckEditor({ deckId }) {
       <div className={styles.headerRow}>
         {isEditingName ? (
           <>
-            <input type="text" value={tempName} onChange={(e) => setTempName(e.target.value)} className={styles.inputRename} />
+            <input
+              type="text"
+              value={tempName}
+              onChange={(e) => setTempName(e.target.value)}
+              className={styles.inputRename}
+            />
             <button onClick={handleRename} className={styles.saveBtn}>✅</button>
             <button onClick={() => setIsEditingName(false)} className={styles.cancelBtn}>❌</button>
           </>
@@ -204,6 +304,15 @@ export default function DeckEditor({ deckId }) {
         )}
       </div>
 
+{/* Commandant */}
+{categories.commander.length > 0 && (
+  <>
+    <h3>Commander</h3>
+    <ul className={styles.cardList}>{renderCards(categories.commander, true)}</ul>
+  </>
+)}
+
+
       {/* Formulaire d’ajout */}
       <div className={styles.addForm}>
         <div className={styles.inputWrapper}>
@@ -212,18 +321,39 @@ export default function DeckEditor({ deckId }) {
             value={newCardName}
             onChange={(e) => setNewCardName(e.target.value)}
             placeholder="Card Name"
-            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (suggestions.length > 0) handleSelectSuggestion(suggestions[0]); } }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                if (suggestions.length > 0) handleSelectSuggestion(suggestions[0]);
+              }
+            }}
           />
+          <label className={styles.toggle}>
+            <input
+              type="checkbox"
+              checked={includeTokens}
+              onChange={(e) => setIncludeTokens(e.target.checked)}
+            />
+            Inclure les tokens
+          </label>
+
           {suggestions.length > 0 && (
             <ul className={styles.suggestions}>
               {suggestions.map((s, i) => (
-                <li key={i} onClick={() => handleSelectSuggestion(s)} className={styles.suggestionItem}>{s}</li>
+                <li key={i} onClick={() => handleSelectSuggestion(s)} className={styles.suggestionItem}>
+                  {s}
+                </li>
               ))}
             </ul>
           )}
         </div>
 
-        <button onClick={() => { if (suggestions.length > 0) handleSelectSuggestion(suggestions[0]); }} className={styles.addBtn}>
+        <button
+          onClick={() => {
+            if (suggestions.length > 0) handleSelectSuggestion(suggestions[0]);
+          }}
+          className={styles.addBtn}
+        >
           + Add a card
         </button>
       </div>
@@ -231,6 +361,8 @@ export default function DeckEditor({ deckId }) {
       {/* Colonnes */}
       <div className={styles.cardColumns}>
         <div className={styles.cardColumn}>
+          <h3>Legendary Creatures ({categories.legendaryCreatures.length})</h3>
+          <ul className={styles.cardList}>{renderCards(categories.legendaryCreatures)}</ul>
           <h3>Creatures ({categories.creatures.length})</h3>
           <ul className={styles.cardList}>{renderCards(categories.creatures)}</ul>
           <h3>Lands ({categories.lands.length})</h3>
@@ -245,6 +377,8 @@ export default function DeckEditor({ deckId }) {
           <ul className={styles.cardList}>{renderCards(categories.instants)}</ul>
           <h3>Enchantments ({categories.enchants.length})</h3>
           <ul className={styles.cardList}>{renderCards(categories.enchants)}</ul>
+          <h3>Tokens ({categories.tokens.length})</h3>
+          <ul className={styles.cardList}>{renderCards(categories.tokens)}</ul>
         </div>
       </div>
 

@@ -12,6 +12,7 @@ const cardSchema = new mongoose.Schema(
     imageUrl: { type: String },
     cmc: { type: Number },
     count: { type: Number, default: 1 },
+    isCommander: { type: Boolean, default: false }, // 👑 Ajouté ici
   },
   { _id: false }
 );
